@@ -5,10 +5,22 @@ import { Server } from "socket.io";
 import { group } from "console";
 import { connectMongo } from "./db/dbConfig.js";
 import { Message } from "./models/messageModel.js";
+import groupRoutes from "./routes/groupRoutes.js";
 
 const app = express();
 
+app.use(express.json());
+
+app.use(
+    cors({
+        origin : "*",
+        credentials: true
+    })
+)
+
 connectMongo();
+
+const onlineUsers = {};
 
 const server = http.createServer(app);
 
@@ -17,6 +29,8 @@ const io = new Server(server, {
         origin: "*"
     }
 })
+
+app.use('/api/group', groupRoutes);
 
 io.on("connection", (socket) => {
     console.log(`${socket.id} connected`);
@@ -27,6 +41,12 @@ io.on("connection", (socket) => {
 
         socket.data.name = name;
         socket.data.groupId = groupId;
+
+        if (!onlineUsers[groupId]) {
+            onlineUsers[groupId] = new Set();
+        }
+
+        onlineUsers[groupId].add(socket.id);
 
         console.log(`${socket.data.name} joined group - ${groupId}`);
 
@@ -43,6 +63,7 @@ io.on("connection", (socket) => {
             senderId: "System",
             message: `${socket.data.name} have joined the conversation`
         })
+
         socket.emit("user-joined", {
             senderId: "You",
             message: "have joined the conversation"
@@ -53,7 +74,11 @@ io.on("connection", (socket) => {
         //     name,
         //     message: `${name} has joined the conversation`,
         //     senderId: "System"
-        // })
+        // }) 
+
+        io.to(groupId).emit("online-presence", {
+            count: onlineUsers[groupId].size
+        })
     })
 
     socket.on("change-name", ({name}) => {
@@ -75,6 +100,11 @@ io.on("connection", (socket) => {
     socket.on("leave-grp", ({groupId}) => {
         socket.leave(groupId);
 
+        onlineUsers[groupId].delete(socket.id);
+
+        io.to(groupId).emit("online-presence", {
+            count: onlineUsers[groupId].size
+        })
         socket.to(groupId).emit("user-left", {
             senderId: socket.data.name,
             message: `${socket.data.name} left the group`
@@ -101,7 +131,6 @@ io.on("connection", (socket) => {
                 message: savedMsg.message,
                 createdAt: savedMsg.createdAt
             })
-
         } catch (err) {
             console.log(err);
             socket.emit("msg-error", {
@@ -114,6 +143,8 @@ io.on("connection", (socket) => {
     socket.on("disconnect", () => {
         const {groupId, name} = socket.data || {};
 
+        onlineUsers[groupId].delete(socket.id);
+
         if (groupId && name) {
             socket.to(groupId).emit("user-left", {
                 name,
@@ -121,7 +152,7 @@ io.on("connection", (socket) => {
             })
         }
 
-        console.log(`${name} gor disconnected : `, socket.data.name);
+        console.log(`${name} got disconnected : `, socket.data.name);
     })
 })
 
