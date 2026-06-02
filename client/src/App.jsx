@@ -3,26 +3,30 @@ import { use } from "react";
 import { useRef } from "react";
 import { useState } from "react";
 import { io } from "socket.io-client";
+import axios from "axios";
 
 function App() {
   const [messages, setMessages] = useState([]);
   
   const [input, setInput] = useState("");
   
-  const groupId = "grp1";
+  const [onlineUsers, setOnlineUsers] = useState(0);
+
+  const [groups, setGroups] = useState([]);
   
   const socketRef = useRef(null);
   
   const [name, setName] = useState("Guest");
 
+  const [groupId, setGroupId] = useState("");
 
-  const joinGroup = (e) => {
-    e.preventDefault();
+  const joinGroup = (groupId) => {
+    setGroupId(groupId);
+    // e.preventDefault();
     if (!name) {
       return;
     }
 
-    
     if (socketRef.current?.connected) {
       console.log("Already connected");
       return;
@@ -55,9 +59,24 @@ function App() {
     socket.on("msg-error", (data) => {
       alert(data.message)
     })
+
+    socket.on("online-presence", (data) => {
+      console.log("D: ", data);
+      setOnlineUsers(data.count)
+    })
   }
 
 
+useEffect(() => {
+  const getGroup = async () => {
+    const resp = await axios.get("http://localhost:8000/api/group");
+
+    console.log("RESP : ", resp.data.data);
+    setGroups(resp.data.data);
+  }
+
+  getGroup();
+}, [])
 
 
     const sendMessage = () => {
@@ -76,6 +95,10 @@ function App() {
 
         setMessages([])
         
+        socketRef.current.on("online-presence", (data) => {
+            setOnlineUsers(data.count);
+        })
+
         socketRef.current.on("user-left", (data) => {
           setMessages((prev) => [...prev, data])
         })
@@ -91,35 +114,60 @@ function App() {
     }
 
     return (
-      <div>
-        <div>
+      <div className="app">
+  <div className="sidebar">
+    <h2>Groups</h2>
 
-          {messages.map((m, i) => (
-            <p key={i}>
-              <b>{m.senderId} : </b> {m.message}
-            </p>
-          ))}
-        </div>
+    {groups.map((group) => (
+      <div className="group-card" onClick={()=> joinGroup(group._id)} key={group._id}>
+        {group.title}
+      </div>
+    ))}
+    <div>+</div>
+  </div>
 
-        <input 
-           value={input}
-           onChange={(e) => setInput(e.target.value)}
-        />
-
-        <button onClick={sendMessage}>
-          Send
-        </button>
-
-        <div>
-        <form>
-            <input placeholder='Name' id='name' onChange={(e) => setName(e.target.value)}/>
-            <button type="submit" onClick={joinGroup}>submit</button>
-            <button type="button" onClick={exitGroup}>Exit</button>
-            <button type="button" onClick={changeName}>Change Name</button>
-          </form>
+  <div className="chat-container">
+    <div className="chat-header">
+      <h2>Syncly</h2>
+      <span>Online: {onlineUsers}</span>
     </div>
 
-      </div>
+    <div className="messages">
+      {messages.map((m, i) => (
+        <p key={i}>
+          <b>{m.senderId}:</b> {m.message}
+        </p>
+      ))}
+    </div>
+
+    <div className="message-input">
+      <input
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+      />
+      <button onClick={sendMessage}>Send</button>
+    </div>
+
+    <form className="controls">
+      <input
+        placeholder="Name"
+        onChange={(e) => setName(e.target.value)}
+      />
+
+      <button type="submit" onClick={joinGroup}>
+        Join
+      </button>
+
+      <button type="button" onClick={exitGroup}>
+        Exit
+      </button>
+
+      <button type="button" onClick={changeName}>
+        Change Name
+      </button>
+    </form>
+  </div>
+</div>
     )
 }
 
