@@ -138,6 +138,7 @@ io.on("connection", (socket) => {
             })
         }
     })
+    
 
     // when user disconnects from chat
     socket.on("disconnect", () => {
