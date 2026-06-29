@@ -27,9 +27,9 @@ io.on("connection", (socket) => {
     console.log("User Left from ", docId);
   })
 
-  socket.on("doc-update", (data) => {
-    // console.log(data);
-    socket.to(data.documentId).emit("doc-update", data.content);
+  socket.on("doc-op", (data) => {
+    console.log("data : ", data)
+    socket.to(data.documentId).emit("doc-op", data.operation);
   })
 
   socket.on("disconnect", () => {

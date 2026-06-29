@@ -5,10 +5,14 @@ import { useEffect, useState } from "react";
   const socket = io("http://localhost:3000");
 
   function App() {
-    const [content, setContent] = useState("");
+    const [document, setDocument] = useState([]);
     const [openTextArea, setOpenTextArea] = useState(false);
     const [docId, setDocId] = useState("");
     const docs = ["123","124","125"];
+
+    const getDocumentText = () => {
+      return document.map((item) => item.char).join("");
+    }
 
     const textRef = useRef(null);
 
@@ -16,47 +20,49 @@ import { useEffect, useState } from "react";
       if (docId) {
         socket.emit("leave-doc", docId);
       }
-      setContent("");
+      setDocument([]);
       socket.emit("join-doc", newDocId);
       setDocId(newDocId)
       setOpenTextArea(true);
     }
 
     useEffect(() => {
-      socket.on("doc-update", (content) => {
-        // console.log("data received : ", content);
-        setContent(content);
-      })
+      const handler = (data) => {
+        applyOperation(data);
+      }
+      socket.on("doc-op", handler)
 
       return () => {
-        socket.off("doc-update")
+        socket.off("doc-op", handler)
       }
     }, [])
 
     const applyOperation = (op) => {
-      let newContent = content;
-      
-      if (op.type === "insert") {
-        newContent = content.slice(0, op.pos) + op.character + content.slice(op.pos);
-      }
+      setDocument((currentDoc) => {
+          const newDoc = [...currentDoc];
 
-      if (op.type === "delete") {
-        newContent = content.slice(0, op.pos) + content.slice(op.pos + 1);
-      }
+          if (op.type === "insert") {
+             newDoc.splice(op.pos, 0, {
+              id:crypto.randomUUID(),
+              char:op.character
+          })
+          }
+    
+          if (op.type === "delete") {
+            newDoc.splice(op.pos, 1)
+          }
 
-      setContent(newContent);
+          return newDoc;
+      })
     }
 
 
     const handleKeyDown = (e) => {
       const cursorPos = textRef.current.selectionStart;
-      console.log("cp : ", cursorPos)
 
       if (e.key.length != 1 && e.key != "Backspace") {
         return;
       }
-
-      e.preventDefault();
 
       if (e.key.length == 1) {
         const op = {
@@ -98,7 +104,7 @@ import { useEffect, useState } from "react";
         <div>
           <textarea
           ref={textRef}
-          value={content}
+          value={getDocumentText()}
           onKeyDown={handleKeyDown}
           style={{
             width: "100%",
