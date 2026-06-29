@@ -1,174 +1,114 @@
-import { useEffect } from "react";
-import { use } from "react";
-import { useRef } from "react";
-import { useState } from "react";
-import { io } from "socket.io-client";
-import axios from "axios";
+  import { useRef } from "react";
+import { useEffect, useState } from "react";
+  import { io } from "socket.io-client";
 
-function App() {
-  const [messages, setMessages] = useState([]);
-  
-  const [input, setInput] = useState("");
-  
-  const [onlineUsers, setOnlineUsers] = useState(0);
+  const socket = io("http://localhost:3000");
 
-  const [groups, setGroups] = useState([]);
-  
-  const socketRef = useRef(null);
-  
-  const [name, setName] = useState("Guest");
+  function App() {
+    const [content, setContent] = useState("");
+    const [openTextArea, setOpenTextArea] = useState(false);
+    const [docId, setDocId] = useState("");
+    const docs = ["123","124","125"];
 
-  const [groupId, setGroupId] = useState("");
+    const textRef = useRef(null);
 
-  const joinGroup = (groupId) => {
-    setGroupId(groupId);
-    // e.preventDefault();
-    if (!name) {
-      return;
+    const joinDocButton = (newDocId) => {
+      if (docId) {
+        socket.emit("leave-doc", docId);
+      }
+      setContent("");
+      socket.emit("join-doc", newDocId);
+      setDocId(newDocId)
+      setOpenTextArea(true);
     }
 
-    if (socketRef.current?.connected) {
-      console.log("Already connected");
-      return;
-    }
-    const socket = io("http://localhost:8000");
-    
-    socket.on("chat-history", (history) => {
-      setMessages(history);
-    });
-
-    socketRef.current = socket;
-
-    socket.on("connect", () => {
-      console.log("user joined");
-      socket.emit("join-grp", {
-        groupId,
-        name
-      })
-    })
-
-    socket.on("msg", (data) => {
-      console.log("MSG DATA FRONT : ", data);
-      setMessages((prev) => [...prev, data]);
-    })
-    
-    socket.on("user-joined", (data) => {
-      setMessages((prev) => [...prev, data]);
-    })
-
-    socket.on("msg-error", (data) => {
-      alert(data.message)
-    })
-
-    socket.on("online-presence", (data) => {
-      console.log("D: ", data);
-      setOnlineUsers(data.count)
-    })
-  }
-
-
-useEffect(() => {
-  const getGroup = async () => {
-    const resp = await axios.get("http://localhost:8000/api/group");
-
-    console.log("RESP : ", resp.data.data);
-    setGroups(resp.data.data);
-  }
-
-  getGroup();
-}, [])
-
-
-    const sendMessage = () => {
-      if (!input.trim()) return;
-
-      socketRef.current.emit("msg", {
-        groupId,
-        message: input
+    useEffect(() => {
+      socket.on("doc-update", (content) => {
+        // console.log("data received : ", content);
+        setContent(content);
       })
 
-      setInput("");
+      return () => {
+        socket.off("doc-update")
+      }
+    }, [])
+
+    const applyOperation = (op) => {
+      let newContent = content;
+      
+      if (op.type === "insert") {
+        newContent = content.slice(0, op.pos) + op.character + content.slice(op.pos);
+      }
+
+      if (op.type === "delete") {
+        newContent = content.slice(0, op.pos) + content.slice(op.pos + 1);
+      }
+
+      setContent(newContent);
     }
 
-    const exitGroup = () => {
-        socketRef.current.emit("leave-grp", {groupId})
 
-        setMessages([])
-        
-        socketRef.current.on("online-presence", (data) => {
-            setOnlineUsers(data.count);
-        })
+    const handleKeyDown = (e) => {
+      const cursorPos = textRef.current.selectionStart;
+      console.log("cp : ", cursorPos)
 
-        socketRef.current.on("user-left", (data) => {
-          setMessages((prev) => [...prev, data])
-        })
-    }
-
-    const changeName = () => {
-      if (!socketRef.current.connected) {
+      if (e.key.length != 1 && e.key != "Backspace") {
         return;
       }
-      socketRef.current.emit("change-name", {
-        name: name
-      })
+
+      e.preventDefault();
+
+      if (e.key.length == 1) {
+        const op = {
+          type: "insert",
+          pos: cursorPos,
+          character: e.key
+        }
+
+        applyOperation(op);
+        socket.emit("doc-op", {
+          documentId: docId,
+          operation: op
+        })
+        return;
+      }
+      
+      if (e.key == "Backspace") {
+        const op = {
+          type:"delete",
+          pos: cursorPos-1
+        }
+        applyOperation(op);
+        socket.emit("doc-op", {
+          documentId: docId,
+          operation: op
+        })
+      }
     }
 
     return (
-      <div className="app">
-  <div className="sidebar">
-    <h2>Groups</h2>
-
-    {groups.map((group) => (
-      <div className="group-card" onClick={()=> joinGroup(group._id)} key={group._id}>
-        {group.title}
+      <div>
+        <h1></h1>
+        {docs.map((key, id)=>{
+          return (
+            <button onClick={()=>joinDocButton(key)}>Join room {key}</button>
+          )
+        })}
+        {openTextArea ? 
+        <div>
+          <textarea
+          ref={textRef}
+          value={content}
+          onKeyDown={handleKeyDown}
+          style={{
+            width: "100%",
+            height: "500px"
+          }}
+        />
+        </div> : <></>}
+        
       </div>
-    ))}
-    <div>+</div>
-  </div>
+    );
+  }
 
-  <div className="chat-container">
-    <div className="chat-header">
-      <h2>Syncly</h2>
-      <span>Online: {onlineUsers}</span>
-    </div>
-
-    <div className="messages">
-      {messages.map((m, i) => (
-        <p key={i}>
-          <b>{m.senderId}:</b> {m.message}
-        </p>
-      ))}
-    </div>
-
-    <div className="message-input">
-      <input
-        value={input}
-        onChange={(e) => setInput(e.target.value)}
-      />
-      <button onClick={sendMessage}>Send</button>
-    </div>
-
-    <form className="controls">
-      <input
-        placeholder="Name"
-        onChange={(e) => setName(e.target.value)}
-      />
-
-      <button type="submit" onClick={joinGroup}>
-        Join
-      </button>
-
-      <button type="button" onClick={exitGroup}>
-        Exit
-      </button>
-
-      <button type="button" onClick={changeName}>
-        Change Name
-      </button>
-    </form>
-  </div>
-</div>
-    )
-}
-
-export default App;
+  export default App;
