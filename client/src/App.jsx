@@ -41,15 +41,22 @@ import { useEffect, useState } from "react";
       setDocument((currentDoc) => {
           const newDoc = [...currentDoc];
 
-          if (op.type === "insert") {
-             newDoc.splice(op.pos, 0, {
-              id:crypto.randomUUID(),
-              char:op.character
-          })
+          const index = newDoc.findIndex((item) => item.id === op.afterId);
+
+          const newCharacter = {
+            id: op.id,
+            char: op.character
+          }
+
+          if (op.afterId == null) {
+            newDoc.splice(0,0, newCharacter);
+          }
+          else {
+            newDoc.splice(index+1, 0, newCharacter);
           }
     
           if (op.type === "delete") {
-            newDoc.splice(op.pos, 1)
+            newDoc.splice(index, 1)
           }
 
           return newDoc;
@@ -59,15 +66,19 @@ import { useEffect, useState } from "react";
 
     const handleKeyDown = (e) => {
       const cursorPos = textRef.current.selectionStart;
-
+      const previousCharacter = document[cursorPos-1];
       if (e.key.length != 1 && e.key != "Backspace") {
         return;
       }
+      console.log("cursor:", textRef.current.selectionStart);
+console.log("document:", document.map(x => x.char).join(""));
+console.log("previous:", previousCharacter);
 
       if (e.key.length == 1) {
         const op = {
           type: "insert",
-          pos: cursorPos,
+          id:crypto.randomUUID(),
+          afterId: previousCharacter?.id ?? null,
           character: e.key
         }
 
@@ -82,7 +93,7 @@ import { useEffect, useState } from "react";
       if (e.key == "Backspace") {
         const op = {
           type:"delete",
-          pos: cursorPos-1
+          afterId: previousCharacter?.id ?? null
         }
         applyOperation(op);
         socket.emit("doc-op", {
