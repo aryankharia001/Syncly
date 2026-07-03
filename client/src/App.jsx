@@ -70,9 +70,6 @@ import { useEffect, useState } from "react";
       if (e.key.length != 1 && e.key != "Backspace") {
         return;
       }
-      console.log("cursor:", textRef.current.selectionStart);
-console.log("document:", document.map(x => x.char).join(""));
-console.log("previous:", previousCharacter);
 
       if (e.key.length == 1) {
         const op = {
