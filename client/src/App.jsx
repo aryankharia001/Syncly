@@ -9,9 +9,15 @@ import { useEffect, useState } from "react";
     const [openTextArea, setOpenTextArea] = useState(false);
     const [docId, setDocId] = useState("");
     const docs = ["123","124","125"];
+    const actorId = useRef(crypto.randomUUID());
+    const sequence = useRef(0);
+    const cursorPosRef = useRef(0);
 
     const getDocumentText = () => {
-      return document.map((item) => item.char).join("");
+      return document
+        .filter(item => !item.deleted)
+        .map((item) => item.char)
+        .join("");
     }
 
     const textRef = useRef(null);
@@ -25,6 +31,13 @@ import { useEffect, useState } from "react";
       setDocId(newDocId)
       setOpenTextArea(true);
     }
+
+    useEffect(() => {
+      if (!textRef.current) return;
+
+      textRef.current.selectionStart = cursorPosRef.current;
+      textRef.current.selectionEnd = cursorPosRef.current;
+    }, [document])
 
     useEffect(() => {
       const handler = (data) => {
@@ -42,21 +55,20 @@ import { useEffect, useState } from "react";
           const newDoc = [...currentDoc];
 
           const index = newDoc.findIndex((item) => item.id === op.afterId);
-
           const newCharacter = {
             id: op.id,
-            char: op.character
+            actorId: op.actorId,
+            char: op.character,
+            deleted: false
           }
-
-          if (op.afterId == null) {
-            newDoc.splice(0,0, newCharacter);
+          const delIndex = newDoc.findIndex((item) => item.id === op.targetId);
+          
+          if (op.type === "insert") {
+            const insertIndex = index === -1 ? 0 : index+1;
+            newDoc.splice(insertIndex,0, newCharacter);
           }
-          else {
-            newDoc.splice(index+1, 0, newCharacter);
-          }
-    
-          if (op.type === "delete") {
-            newDoc.splice(index, 1)
+          if (delIndex !== -1 && op.type === "delete") {
+              newDoc[delIndex].deleted = true;
           }
 
           return newDoc;
@@ -65,20 +77,25 @@ import { useEffect, useState } from "react";
 
 
     const handleKeyDown = (e) => {
-      const cursorPos = textRef.current.selectionStart;
-      const previousCharacter = document[cursorPos-1];
       if (e.key.length != 1 && e.key != "Backspace") {
         return;
       }
-
+      
       if (e.key.length == 1) {
+        const cursorPos = textRef.current.selectionStart;
+        const previousCharacter = document[cursorPos-1];
+        sequence.current++;
+        const operationalId = `${actorId.current}:${sequence.current}`;
+        
         const op = {
           type: "insert",
-          id:crypto.randomUUID(),
+          actorId: actorId.current,
+          id: operationalId,
           afterId: previousCharacter?.id ?? null,
           character: e.key
         }
-
+        
+        cursorPosRef.current = cursorPos+1;
         applyOperation(op);
         socket.emit("doc-op", {
           documentId: docId,
@@ -88,10 +105,14 @@ import { useEffect, useState } from "react";
       }
       
       if (e.key == "Backspace") {
+        const cursorPos = textRef.current.selectionStart;
+        const targetToDelete = document[cursorPos - 1];
+        if (!targetToDelete) return;
         const op = {
           type:"delete",
-          afterId: previousCharacter?.id ?? null
+          targetId: targetToDelete.id
         }
+        cursorPosRef.current = cursorPos-1;
         applyOperation(op);
         socket.emit("doc-op", {
           documentId: docId,
