@@ -20,6 +20,16 @@ import { useEffect, useState } from "react";
         .join("");
     }
 
+    const getCharacterBeforeFunction = (visibleCursorPos) => {
+      let visibleCount = 0;
+      for (const character of document) {
+        if (character.deleted) continue;
+        visibleCount++;
+        if (visibleCount === visibleCursorPos) return character;
+      }
+      return null;
+    }
+
     const textRef = useRef(null);
 
     const joinDocButton = (newDocId) => {
@@ -27,6 +37,9 @@ import { useEffect, useState } from "react";
         socket.emit("leave-doc", docId);
       }
       setDocument([]);
+      socket.on("document-state", (serverDoc) => {
+        setDocument(serverDoc);
+      })
       socket.emit("join-doc", newDocId);
       setDocId(newDocId)
       setOpenTextArea(true);
@@ -59,12 +72,22 @@ import { useEffect, useState } from "react";
             id: op.id,
             actorId: op.actorId,
             char: op.character,
+            parentId: op.afterId,
             deleted: false
           }
           const delIndex = newDoc.findIndex((item) => item.id === op.targetId);
           
           if (op.type === "insert") {
-            const insertIndex = index === -1 ? 0 : index+1;
+            const parentIndex = newDoc.findIndex(item => item.id === op.afterId);
+            let insertIndex = parentIndex+1;
+            
+            while ( insertIndex < newDoc.length && newDoc[insertIndex].parentId === op.afterId) {
+              if (op.id < newDoc[insertIndex].id) {
+                break;
+              }
+              insertIndex++;
+            }
+
             newDoc.splice(insertIndex,0, newCharacter);
           }
           if (delIndex !== -1 && op.type === "delete") {
@@ -83,7 +106,7 @@ import { useEffect, useState } from "react";
       
       if (e.key.length == 1) {
         const cursorPos = textRef.current.selectionStart;
-        const previousCharacter = document[cursorPos-1];
+        const previousCharacter = getCharacterBeforeFunction(cursorPos);
         sequence.current++;
         const operationalId = `${actorId.current}:${sequence.current}`;
         
@@ -106,7 +129,7 @@ import { useEffect, useState } from "react";
       
       if (e.key == "Backspace") {
         const cursorPos = textRef.current.selectionStart;
-        const targetToDelete = document[cursorPos - 1];
+        const targetToDelete = getCharacterBeforeFunction(cursorPos);
         if (!targetToDelete) return;
         const op = {
           type:"delete",
