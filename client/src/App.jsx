@@ -1,6 +1,7 @@
   import { useRef } from "react";
 import { useEffect, useState } from "react";
   import { io } from "socket.io-client";
+import { applyOperation } from "../../shared/crdt.js";
 
   const socket = io("http://localhost:3000");
 
@@ -30,6 +31,18 @@ import { useEffect, useState } from "react";
       return null;
     }
 
+    useEffect(() => {
+      const handler = (serverDoc) => {
+        setDocument(serverDoc);
+      }
+
+      socket.on("document-state", handler);
+
+      return () => {
+        socket.off("document-state", handler);
+      }
+    }, []);
+
     const textRef = useRef(null);
 
     const joinDocButton = (newDocId) => {
@@ -37,9 +50,7 @@ import { useEffect, useState } from "react";
         socket.emit("leave-doc", docId);
       }
       setDocument([]);
-      socket.on("document-state", (serverDoc) => {
-        setDocument(serverDoc);
-      })
+      
       socket.emit("join-doc", newDocId);
       setDocId(newDocId)
       setOpenTextArea(true);
@@ -54,7 +65,7 @@ import { useEffect, useState } from "react";
 
     useEffect(() => {
       const handler = (data) => {
-        applyOperation(data);
+        setDocument(currentDoc => applyOperation(currentDoc, data))
       }
       socket.on("doc-op", handler)
 
@@ -62,41 +73,6 @@ import { useEffect, useState } from "react";
         socket.off("doc-op", handler)
       }
     }, [])
-
-    const applyOperation = (op) => {
-      setDocument((currentDoc) => {
-          const newDoc = [...currentDoc];
-
-          const index = newDoc.findIndex((item) => item.id === op.afterId);
-          const newCharacter = {
-            id: op.id,
-            actorId: op.actorId,
-            char: op.character,
-            parentId: op.afterId,
-            deleted: false
-          }
-          const delIndex = newDoc.findIndex((item) => item.id === op.targetId);
-          
-          if (op.type === "insert") {
-            const parentIndex = newDoc.findIndex(item => item.id === op.afterId);
-            let insertIndex = parentIndex+1;
-            
-            while ( insertIndex < newDoc.length && newDoc[insertIndex].parentId === op.afterId) {
-              if (op.id < newDoc[insertIndex].id) {
-                break;
-              }
-              insertIndex++;
-            }
-
-            newDoc.splice(insertIndex,0, newCharacter);
-          }
-          if (delIndex !== -1 && op.type === "delete") {
-              newDoc[delIndex].deleted = true;
-          }
-
-          return newDoc;
-      })
-    }
 
 
     const handleKeyDown = (e) => {
@@ -119,7 +95,7 @@ import { useEffect, useState } from "react";
         }
         
         cursorPosRef.current = cursorPos+1;
-        applyOperation(op);
+        setDocument(currentDoc => applyOperation(currentDoc, op))
         socket.emit("doc-op", {
           documentId: docId,
           operation: op
@@ -128,15 +104,18 @@ import { useEffect, useState } from "react";
       }
       
       if (e.key == "Backspace") {
+        const operationalId = `${actorId.current}:${sequence.current}`;
         const cursorPos = textRef.current.selectionStart;
         const targetToDelete = getCharacterBeforeFunction(cursorPos);
         if (!targetToDelete) return;
         const op = {
+          id: operationalId,
+          actorId: actorId.current,
           type:"delete",
           targetId: targetToDelete.id
         }
         cursorPosRef.current = cursorPos-1;
-        applyOperation(op);
+        setDocument(currentDoc => applyOperation(currentDoc, op));
         socket.emit("doc-op", {
           documentId: docId,
           operation: op
