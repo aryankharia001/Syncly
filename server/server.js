@@ -55,6 +55,10 @@ const documents = new Map();
     documentData.operations.push(data.operation);
     documentData.processedOperations.add(data.operation.id);
     
+    socket.emit("operation-ack", {
+      operationId : data.operation.id
+    });
+    
     socket.to(data.documentId).emit("doc-op", data.operation);
   })
 

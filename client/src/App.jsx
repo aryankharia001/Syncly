@@ -8,11 +8,12 @@ import { applyOperation } from "../../shared/crdt.js";
   function App() {
     const [document, setDocument] = useState([]);
     const [openTextArea, setOpenTextArea] = useState(false);
-    const [docId, setDocId] = useState("");
+    const docId = useRef("");
     const docs = ["123","124","125"];
     const actorId = useRef(crypto.randomUUID());
     const sequence = useRef(0);
     const cursorPosRef = useRef(0);
+    const pendingOperationsRef = useRef(new Map());
 
     const getDocumentText = () => {
       return document
@@ -31,6 +32,31 @@ import { applyOperation } from "../../shared/crdt.js";
       return null;
     }
 
+    // retries logic for operations that doesnt receives an ack
+    useEffect(() => {
+        const interval = setInterval(() => {
+          for (const operation of pendingOperationsRef.current.values()) {
+              socket.emit("doc-op", {
+                documentId: docId.current,
+                operation
+              })
+          }
+        }, 3000)
+
+        return () => clearInterval(interval);
+    }, [])
+
+    // used to delete from the pending operation queue
+    useEffect(() => {
+        const handler = (data) => {
+            pendingOperationsRef.current.delete(data.operationId);
+        };
+        socket.on("operation-ack", handler);
+        return () => {
+            socket.off("operation-ack", handler);
+        };
+    }, []);
+
     useEffect(() => {
       const handler = (serverDoc) => {
         setDocument(serverDoc);
@@ -46,13 +72,16 @@ import { applyOperation } from "../../shared/crdt.js";
     const textRef = useRef(null);
 
     const joinDocButton = (newDocId) => {
-      if (docId) {
-        socket.emit("leave-doc", docId);
+
+      pendingOperationsRef.current.clear(); // clearing queue so that op from one room dont apply to another room
+
+      if (docId.current) {
+        socket.emit("leave-doc", docId.current);
       }
       setDocument([]);
       
+      docId.current = newDocId;
       socket.emit("join-doc", newDocId);
-      setDocId(newDocId)
       setOpenTextArea(true);
     }
 
@@ -76,6 +105,7 @@ import { applyOperation } from "../../shared/crdt.js";
 
 
     const handleKeyDown = (e) => {
+      e.preventDefault();
       if (e.key.length != 1 && e.key != "Backspace") {
         return;
       }
@@ -94,16 +124,23 @@ import { applyOperation } from "../../shared/crdt.js";
           character: e.key
         }
         
+        
         cursorPosRef.current = cursorPos+1;
         setDocument(currentDoc => applyOperation(currentDoc, op))
+        // storing op in pending queue and waiting for their ack
+        pendingOperationsRef.current.set(
+          op.id,
+          op
+        )
         socket.emit("doc-op", {
-          documentId: docId,
+          documentId: docId.current,
           operation: op
         })
         return;
       }
       
       if (e.key == "Backspace") {
+        sequence.current++;
         const operationalId = `${actorId.current}:${sequence.current}`;
         const cursorPos = textRef.current.selectionStart;
         const targetToDelete = getCharacterBeforeFunction(cursorPos);
@@ -116,8 +153,13 @@ import { applyOperation } from "../../shared/crdt.js";
         }
         cursorPosRef.current = cursorPos-1;
         setDocument(currentDoc => applyOperation(currentDoc, op));
+        // storing op in pending queue and waiting for their ack
+        pendingOperationsRef.current.set(
+          op.id,
+          op
+        )
         socket.emit("doc-op", {
-          documentId: docId,
+          documentId: docId.current,
           operation: op
         })
       }
