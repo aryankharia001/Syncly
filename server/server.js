@@ -19,7 +19,9 @@ const io = new Server(server, {
 const documents = new Map();
     
   io.on("connection", (socket) => {
-    socket.on("join-doc", (docId) => {
+
+    // on doc join
+    socket.on("join-doc", ({docId, lastServerSeq, isReconnect}) => {
       socket.join(docId);
       socket.data.docId = docId;
 
@@ -29,22 +31,46 @@ const documents = new Map();
         documentData = {
           state : [],
           operations : [],
-          processedOperations : new Set()
+          processedOperations : new Set(),
+          globalServerSeq: 1
         };
         documents.set(docId, documentData);
       }
 
-      socket.emit("document-state", documentData.state);
+      // sending only missed operations to the client
+      const missedOps = documentData.operations.filter(
+        operation => operation.serverSeq > lastServerSeq
+      );
+
+      // sending missed ops to the client
+      if (isReconnect) {
+        socket.emit("missed-ops", missedOps);
+
+        socket.emit("sync-complete");
+      }
+
+      // sending whole doc coz new user joins in
+      else {
+        socket.emit("document-state", {
+          state : documentData.state,
+          latestServerSeq : documentData.globalServerSeq - 1
+        });
+      }
   })
 
 
+  // on leave
   socket.on("leave-doc", (docId) => {
     socket.leave(docId);
     console.log("User Left from ", docId);
   })
 
+  // receiving op from client
   socket.on("doc-op", (data) => {
     const documentData = documents.get(data.documentId);
+    
+    // setting serverseq in the operation from the client
+    data.operation.serverSeq = documentData.globalServerSeq++;
     
     if (documentData.processedOperations.has(data.operation.id)) return;
     documentData.state = applyOperation(
@@ -56,12 +82,14 @@ const documents = new Map();
     documentData.processedOperations.add(data.operation.id);
     
     socket.emit("operation-ack", {
-      operationId : data.operation.id
+      operationId : data.operation.id,
+      serverSeq : data.operation.serverSeq
     });
     
     socket.to(data.documentId).emit("doc-op", data.operation);
   })
 
+  // on disconnect
   socket.on("disconnect", () => {
     if (socket.data.docId) {
       socket.leave(socket.data.docId);
