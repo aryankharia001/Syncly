@@ -86,11 +86,9 @@ import { applyOperation } from "../../shared/crdt.js";
         setDocument(currentDoc => {
           let updatedDoc = currentDoc;
 
-          console.log("Before replay : ", currentDoc);
           for (const operation of operations) {
             updatedDoc = applyOperation(updatedDoc, operation);
           }
-          console.log("after replay : ", updatedDoc);
 
           return updatedDoc;
         })
